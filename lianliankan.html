@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>连连看游戏</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background-color: #1e1e2f;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            padding: 20px;
+        }
+        h1 {
+            color: #ffffff;
+            margin-bottom: 20px;
+            font-size: 28px;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.3);
+        }
+        #gameCanvas {
+            background-color: #2a2a3e;
+            border-radius: 12px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+        }
+        #newGameBtn {
+            margin-top: 20px;
+            padding: 12px 32px;
+            font-size: 18px;
+            font-weight: 600;
+            color: #ffffff;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
+        }
+        #newGameBtn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(102, 126, 234, 0.6);
+        }
+        #newGameBtn:active {
+            transform: translateY(0);
+        }
+    </style>
+</head>
+<body>
+    <h1>🎮 连连看</h1>
+    <canvas id="gameCanvas" width="600" height="600"></canvas>
+    <button id="newGameBtn">新游戏</button>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const newGameBtn = document.getElementById('newGameBtn');
+
+        const CONFIG = {
+            COLS: 6,
+            ROWS: 8,
+            CELL_SIZE: 60,
+            PADDING: 60,
+            PATTERNS: ['⚪', '🔺', '⬛', '❤️', '★', '☀️'],
+            COLORS: ['#ff6b6b', '#4ecdc4', '#45b7d1', '#96ceb4', '#ffeaa7', '#dfe6e9'],
+            BG_COLOR: '#2a2a3e',
+            SELECT_COLOR: '#ffd93d'
+        };
+
+        const GameState = {
+            IDLE: 'idle',
+            SELECTED: 'selected',
+            CLEARING: 'clearing'
+        };
+
+        class LianLianKan {
+            constructor() {
+                this.grid = [];
+                this.state = GameState.IDLE;
+                this.selectedTile = null;
+                this.bindEvents();
+                this.init();
+            }
+
+            init() {
+                this.generateGrid();
+                this.shuffleUntilSolvable();
+                this.state = GameState.IDLE;
+                this.selectedTile = null;
+                this.render();
+            }
+
+            generateGrid() {
+                const totalTiles = CONFIG.COLS * CONFIG.ROWS;
+                const tilesPerPattern = totalTiles / CONFIG.PATTERNS.length;
+                
+                let tiles = [];
+                for (let i = 0; i < CONFIG.PATTERNS.length; i++) {
+                    for (let j = 0; j < tilesPerPattern; j++) {
+                        tiles.push(i);
+                    }
+                }
+
+                this.shuffleArray(tiles);
+
+                this.grid = [];
+                for (let row = 0; row < CONFIG.ROWS; row++) {
+                    this.grid[row] = [];
+                    for (let col = 0; col < CONFIG.COLS; col++) {
+                        this.grid[row][col] = tiles[row * CONFIG.COLS + col];
+                    }
+                }
+            }
+
+            shuffleArray(array) {
+                for (let i = array.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [array[i], array[j]] = [array[j], array[i]];
+                }
+            }
+
+            shuffleUntilSolvable() {
+                let attempts = 0;
+                while (!this.hasValidPair() && attempts < 100) {
+                    this.generateGrid();
+                    attempts++;
+                }
+            }
+
+            hasValidPair() {
+                for (let r1 = 0; r1 < CONFIG.ROWS; r1++) {
+                    for (let c1 = 0; c1 < CONFIG.COLS; c1++) {
+                        if (this.grid[r1][c1] === null) continue;
+                        for (let r2 = 0; r2 < CONFIG.ROWS; r2++) {
+                            for (let c2 = 0; c2 < CONFIG.COLS; c2++) {
+                                if (this.grid[r2][c2] === null) continue;
+                                if (r1 === r2 && c1 === c2) continue;
+                                if (this.grid[r1][c1] === this.grid[r2][c2]) {
+                                    if (this.findPath(c1, r1, c2, r2)) {
+                                        return true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                return false;
+            }
+
+            isEmpty(col, row) {
+                if (col < 0 || col >= CONFIG.COLS || row < 0 || row >= CONFIG.ROWS) {
+                    return true;
+                }
+                return this.grid[row][col] === null;
+            }
+
+            canConnectLine(x1, y1, x2, y2) {
+                if (y1 === y2) {
+                    const minX = Math.min(x1, x2);
+                    const maxX = Math.max(x1, x2);
+                    for (let x = minX + 1; x < maxX; x++) {
+                        if (!this.isEmpty(x, y1)) return false;
+                    }
+                    return true;
+                }
+                if (x1 === x2) {
+                    const minY = Math.min(y1, y2);
+                    const maxY = Math.max(y1, y2);
+                    for (let y = minY + 1; y < maxY; y++) {
+                        if (!this.isEmpty(x1, y)) return false;
+                    }
+                    return true;
+                }
+                return false;
+            }
+
+            canConnectOneCorner(x1, y1, x2, y2) {
+                if (this.isEmpty(x2, y1) && this.canConnectLine(x1, y1, x2, y1) && this.canConnectLine(x2, y1, x2, y2)) {
+                    return { x: x2, y: y1 };
+                }
+                if (this.isEmpty(x1, y2) && this.canConnectLine(x1, y1, x1, y2) && this.canConnectLine(x1, y2, x2, y2)) {
+                    return { x: x1, y: y2 };
+                }
+                return null;
+            }
+
+            canConnectTwoCorners(x1, y1, x2, y2) {
+                for (let x = -1; x <= CONFIG.COLS; x++) {
+                    if (x === x1 || x === x2) continue;
+                    if (this.isEmpty(x, y1) && this.isEmpty(x, y2)) {
+                        if (this.canConnectLine(x1, y1, x, y1) && 
+                            this.canConnectLine(x, y1, x, y2) && 
+                            this.canConnectLine(x, y2, x2, y2)) {
+                            return [{ x, y: y1 }, { x, y: y2 }];
+                        }
+                    }
+                }
+                for (let y = -1; y <= CONFIG.ROWS; y++) {
+                    if (y === y1 || y === y2) continue;
+                    if (this.isEmpty(x1, y) && this.isEmpty(x2, y)) {
+                        if (this.canConnectLine(x1, y1, x1, y) && 
+                            this.canConnectLine(x1, y, x2, y) && 
+                            this.canConnectLine(x2, y, x2, y2)) {
+                            return [{ x: x1, y }, { x: x2, y }];
+                        }
+                    }
+                }
+                return null;
+            }
+
+            findPath(x1, y1, x2, y2) {
+                if (this.canConnectLine(x1, y1, x2, y2)) {
+                    return [{ x: x1, y: y1 }, { x: x2, y: y2 }];
+                }
+                const oneCorner = this.canConnectOneCorner(x1, y1, x2, y2);
+                if (oneCorner) {
+                    return [{ x: x1, y: y1 }, oneCorner, { x: x2, y: y2 }];
+                }
+                const twoCorners = this.canConnectTwoCorners(x1, y1, x2, y2);
+                if (twoCorners) {
+                    return [{ x: x1, y: y1 }, ...twoCorners, { x: x2, y: y2 }];
+                }
+                return null;
+            }
+
+            getGridPosition(clientX, clientY) {
+                const rect = canvas.getBoundingClientRect();
+                const x = clientX - rect.left - CONFIG.PADDING;
+                const y = clientY - rect.top - CONFIG.PADDING;
+                
+                const col = Math.floor(x / CONFIG.CELL_SIZE);
+                const row = Math.floor(y / CONFIG.CELL_SIZE);
+                
+                if (col >= 0 && col < CONFIG.COLS && row >= 0 && row < CONFIG.ROWS) {
+                    return { col, row };
+                }
+                return null;
+            }
+
+            handleClick(e) {
+                if (this.state === GameState.CLEARING) return;
+
+                const pos = this.getGridPosition(e.clientX, e.clientY);
+                if (!pos) return;
+                if (this.grid[pos.row][pos.col] === null) return;
+
+                if (this.state === GameState.IDLE) {
+                    this.selectedTile = pos;
+                    this.state = GameState.SELECTED;
+                    this.render();
+                } else if (this.state === GameState.SELECTED) {
+                    if (pos.col === this.selectedTile.col && pos.row === this.selectedTile.row) {
+                        this.selectedTile = null;
+                        this.state = GameState.IDLE;
+                        this.render();
+                    } else {
+                        const t1 = this.selectedTile;
+                        const t2 = pos;
+                        if (this.grid[t1.row][t1.col] === this.grid[t2.row][t2.col]) {
+                            const path = this.findPath(t1.col, t1.row, t2.col, t2.row);
+                            if (path) {
+                                this.state = GameState.CLEARING;
+                                this.animateClear(t1, t2, path);
+                            } else {
+                                this.selectedTile = null;
+                                this.state = GameState.IDLE;
+                                this.render();
+                            }
+                        } else {
+                            this.selectedTile = null;
+                            this.state = GameState.IDLE;
+                            this.render();
+                        }
+                    }
+                }
+            }
+
+            animateClear(t1, t2, path) {
+                let alpha = 1;
+                const animate = () => {
+                    alpha -= 0.15;
+                    if (alpha <= 0) {
+                        this.grid[t1.row][t1.col] = null;
+                        this.grid[t2.row][t2.col] = null;
+                        this.selectedTile = null;
+                        this.state = GameState.IDLE;
+                        this.render();
+                        this.checkWin();
+                        return;
+                    }
+                    this.render();
+                    this.drawConnectLine(path);
+                    this.drawTile(t1.col, t1.row, this.grid[t1.row][t1.col], false, alpha);
+                    this.drawTile(t2.col, t2.row, this.grid[t2.row][t2.col], false, alpha);
+                    requestAnimationFrame(animate);
+                };
+                animate();
+            }
+
+            drawConnectLine(path) {
+                if (!path || path.length < 2) return;
+                
+                ctx.strokeStyle = '#ffd93d';
+                ctx.lineWidth = 4;
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.setLineDash([8, 4]);
+                
+                ctx.beginPath();
+                const startX = CONFIG.PADDING + path[0].x * CONFIG.CELL_SIZE + CONFIG.CELL_SIZE / 2;
+                const startY = CONFIG.PADDING + path[0].y * CONFIG.CELL_SIZE + CONFIG.CELL_SIZE / 2;
+                ctx.moveTo(startX, startY);
+                
+                for (let i = 1; i < path.length; i++) {
+                    const x = CONFIG.PADDING + path[i].x * CONFIG.CELL_SIZE + CONFIG.CELL_SIZE / 2;
+                    const y = CONFIG.PADDING + path[i].y * CONFIG.CELL_SIZE + CONFIG.CELL_SIZE / 2;
+                    ctx.lineTo(x, y);
+                }
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+
+            checkWin() {
+                for (let row = 0; row < CONFIG.ROWS; row++) {
+                    for (let col = 0; col < CONFIG.COLS; col++) {
+                        if (this.grid[row][col] !== null) return;
+                    }
+                }
+                setTimeout(() => {
+                    alert('🎉 You Win！');
+                }, 100);
+            }
+
+            drawTile(col, row, patternIndex, isSelected = false, alpha = 1) {
+                const x = CONFIG.PADDING + col * CONFIG.CELL_SIZE + 5;
+                const y = CONFIG.PADDING + row * CONFIG.CELL_SIZE + 5;
+                const size = CONFIG.CELL_SIZE - 10;
+
+                ctx.save();
+                ctx.globalAlpha = alpha;
+
+                ctx.fillStyle = CONFIG.COLORS[patternIndex];
+                ctx.beginPath();
+                ctx.roundRect(x, y, size, size, 8);
+                ctx.fill();
+
+                if (isSelected) {
+                    ctx.strokeStyle = CONFIG.SELECT_COLOR;
+                    ctx.lineWidth = 4;
+                    ctx.beginPath();
+                    ctx.roundRect(x - 2, y - 2, size + 4, size + 4, 10);
+                    ctx.stroke();
+                }
+
+                ctx.shadowColor = 'rgba(0, 0, 0, 0.3)';
+                ctx.shadowBlur = 8;
+                ctx.shadowOffsetY = 4;
+
+                ctx.font = '28px Arial';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillStyle = '#ffffff';
+                ctx.fillText(CONFIG.PATTERNS[patternIndex], x + size / 2, y + size / 2);
+
+                ctx.restore();
+            }
+
+            render() {
+                ctx.fillStyle = CONFIG.BG_COLOR;
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                for (let row = 0; row < CONFIG.ROWS; row++) {
+                    for (let col = 0; col < CONFIG.COLS; col++) {
+                        const patternIndex = this.grid[row][col];
+                        if (patternIndex !== null) {
+                            const isSelected = this.selectedTile && 
+                                this.selectedTile.col === col && 
+                                this.selectedTile.row === row;
+                            this.drawTile(col, row, patternIndex, isSelected);
+                        }
+                    }
+                }
+            }
+
+            reset() {
+                this.init();
+            }
+
+            bindEvents() {
+                canvas.addEventListener('click', (e) => this.handleClick(e));
+                newGameBtn.addEventListener('click', () => this.reset());
+            }
+        }
+
+        const game = new LianLianKan();
+    </script>
+</body>
+</html>
