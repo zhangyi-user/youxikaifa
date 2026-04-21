@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>连连看游戏</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Microsoft YaHei', Arial, sans-serif;
+            background-color: #1e1e2f;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        h1 {
+            color: #fff;
+            margin-bottom: 20px;
+            font-size: 28px;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
+        }
+
+        #gameCanvas {
+            border-radius: 10px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+            background-color: #2a2a3e;
+            cursor: pointer;
+        }
+
+        .controls {
+            margin-top: 20px;
+            display: flex;
+            gap: 15px;
+        }
+
+        button {
+            padding: 12px 30px;
+            font-size: 16px;
+            font-weight: bold;
+            color: #fff;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border: none;
+            border-radius: 25px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
+        }
+
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(102, 126, 234, 0.6);
+        }
+
+        button:active {
+            transform: translateY(0);
+        }
+
+        .info {
+            color: #aaa;
+            margin-top: 15px;
+            font-size: 14px;
+            text-align: center;
+        }
+
+        #winMessage {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            padding: 40px 60px;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+            display: none;
+            z-index: 1000;
+            animation: popIn 0.5s ease;
+        }
+
+        #winMessage h2 {
+            color: #fff;
+            font-size: 36px;
+            margin-bottom: 20px;
+            text-align: center;
+        }
+
+        #winMessage button {
+            background: #fff;
+            color: #f5576c;
+            display: block;
+            margin: 0 auto;
+        }
+
+        @keyframes popIn {
+            0% {
+                transform: translate(-50%, -50%) scale(0.5);
+                opacity: 0;
+            }
+            100% {
+                transform: translate(-50%, -50%) scale(1);
+                opacity: 1;
+            }
+        }
+
+        .overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.7);
+            display: none;
+            z-index: 999;
+        }
+    </style>
+</head>
+<body>
+    <h1>连连看游戏</h1>
+    <canvas id="gameCanvas" width="600" height="600"></canvas>
+    <div class="controls">
+        <button id="newGameBtn">新游戏</button>
+    </div>
+    <div class="info">点击两个相同的图案进行消除，最多可拐2个弯</div>
+
+    <div class="overlay" id="overlay"></div>
+    <div id="winMessage">
+        <h2>You Win！</h2>
+        <button id="playAgainBtn">再玩一次</button>
+    </div>
+
+    <script>
+        // 游戏配置
+        const CONFIG = {
+            COLS: 6,
+            ROWS: 8,
+            CELL_SIZE: 60,
+            PADDING: 30,
+            SHAPES: ['⚪', '🔺', '⬛', '❤️', '★', '☀️'],
+            COLORS: ['#FF6B6B', '#4ECDC4', '#45B7D1', '#FFA07A', '#98D8C8', '#F7DC6F'],
+            BG_COLOR: '#2a2a3e',
+            SELECTED_BORDER: '#FFD700'
+        };
+
+        // 游戏状态
+        const GAME_STATE = {
+            IDLE: 'idle',
+            SELECTED: 'selected',
+            ELIMINATING: 'eliminating'
+        };
+
+        // 连连看游戏类
+        class LinkGame {
+            constructor(canvas) {
+                this.canvas = canvas;
+                this.ctx = canvas.getContext('2d');
+                this.grid = [];
+                this.state = GAME_STATE.IDLE;
+                this.selectedCell = null;
+                this.eliminatingCells = [];
+                this.animationFrame = null;
+                this.init();
+            }
+
+            // 初始化游戏
+            init() {
+                this.generateGrid();
+                this.bindEvents();
+                this.render();
+            }
+
+            // 生成游戏网格
+            generateGrid() {
+                this.grid = [];
+                const totalCells = CONFIG.COLS * CONFIG.ROWS;
+                const pairs = totalCells / 2;
+                
+                // 创建图案对
+                let patterns = [];
+                for (let i = 0; i < pairs; i++) {
+                    const shapeIndex = i % CONFIG.SHAPES.length;
+                    patterns.push(shapeIndex);
+                    patterns.push(shapeIndex);
+                }
+
+                // 随机打乱
+                patterns = this.shuffle(patterns);
+
+                // 填充网格
+                for (let row = 0; row < CONFIG.ROWS; row++) {
+                    this.grid[row] = [];
+                    for (let col = 0; col < CONFIG.COLS; col++) {
+                        const index = row * CONFIG.COLS + col;
+                        this.grid[row][col] = {
+                            row: row,
+                            col: col,
+                            shape: patterns[index],
+                            eliminated: false,
+                            selected: false,
+                            flashing: false
+                        };
+                    }
+                }
+
+                // 确保至少有一对可连接的方块
+                if (!this.hasValidPair()) {
+                    this.generateGrid();
+                }
+            }
+
+            // 随机打乱数组
+            shuffle(array) {
+                const newArray = [...array];
+                for (let i = newArray.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [newArray[i], newArray[j]] = [newArray[j], newArray[i]];
+                }
+                return newArray;
+            }
+
+            // 检查是否存在可连接的方块对
+            hasValidPair() {
+                for (let row1 = 0; row1 < CONFIG.ROWS; row1++) {
+                    for (let col1 = 0; col1 < CONFIG.COLS; col1++) {
+                        const cell1 = this.grid[row1][col1];
+                        if (cell1.eliminated) continue;
+
+                        for (let row2 = row1; row2 < CONFIG.ROWS; row2++) {
+                            for (let col2 = 0; col2 < CONFIG.COLS; col2++) {
+                                if (row1 === row2 && col2 <= col1) continue;
+                                
+                                const cell2 = this.grid[row2][col2];
+                                if (cell2.eliminated) continue;
+                                if (cell1.shape !== cell2.shape) continue;
+
+                                const path = this.findPath(cell1, cell2);
+                                if (path) return true;
+                            }
+                        }
+                    }
+                }
+                return false;
+            }
+
+            // 查找连接路径
+            findPath(cell1, cell2) {
+                // 同一个方块
+                if (cell1.row === cell2.row && cell1.col === cell2.col) {
+                    return null;
+                }
+
+                // 检查直线连接
+                const straightPath = this.findStraightPath(cell1, cell2);
+                if (straightPath) return straightPath;
+
+                // 检查单拐点连接
+                const oneCornerPath = this.findOneCornerPath(cell1, cell2);
+                if (oneCornerPath) return oneCornerPath;
+
+                // 检查双拐点连接
+                const twoCornerPath = this.findTwoCornerPath(cell1, cell2);
+                if (twoCornerPath) return twoCornerPath;
+
+                return null;
+            }
+
+            // 直线连接（0个拐点）
+            findStraightPath(cell1, cell2) {
+                // 同一行
+                if (cell1.row === cell2.row) {
+                    const minCol = Math.min(cell1.col, cell2.col);
+                    const maxCol = Math.max(cell1.col, cell2.col);
+                    
+                    for (let col = minCol + 1; col < maxCol; col++) {
+                        if (!this.grid[cell1.row][col].eliminated) {
+                            return null;
+                        }
+                    }
+                    return [cell1, cell2];
+                }
+
+                // 同一列
+                if (cell1.col === cell2.col) {
+                    const minRow = Math.min(cell1.row, cell2.row);
+                    const maxRow = Math.max(cell1.row, cell2.row);
+                    
+                    for (let row = minRow + 1; row < maxRow; row++) {
+                        if (!this.grid[row][cell1.col].eliminated) {
+                            return null;
+                        }
+                    }
+                    return [cell1, cell2];
+                }
+
+                return null;
+            }
+
+            // 单拐点连接（1个拐点）
+            findOneCornerPath(cell1, cell2) {
+                // 尝试两个可能的拐点
+                const corner1 = this.grid[cell1.row][cell2.col];
+                const corner2 = this.grid[cell2.row][cell1.col];
+
+                // 检查拐点1
+                if (corner1.eliminated) {
+                    const path1 = this.findStraightPath(cell1, corner1);
+                    const path2 = this.findStraightPath(corner1, cell2);
+                    if (path1 && path2) {
+                        return [cell1, corner1, cell2];
+                    }
+                }
+
+                // 检查拐点2
+                if (corner2.eliminated) {
+                    const path1 = this.findStraightPath(cell1, corner2);
+                    const path2 = this.findStraightPath(corner2, cell2);
+                    if (path1 && path2) {
+                        return [cell1, corner2, cell2];
+                    }
+                }
+
+                return null;
+            }
+
+            // 双拐点连接（2个拐点）
+            findTwoCornerPath(cell1, cell2) {
+                // 遍历所有可能的中间点
+                for (let row = 0; row < CONFIG.ROWS; row++) {
+                    for (let col = 0; col < CONFIG.COLS; col++) {
+                        const mid = this.grid[row][col];
+                        if (!mid.eliminated) continue;
+
+                        // 从cell1到mid的单拐点路径
+                        const path1 = this.findOneCornerPathWithPoint(cell1, mid);
+                        if (!path1) continue;
+
+                        // 从mid到cell2的直线路径
+                        const path2 = this.findStraightPath(mid, cell2);
+                        if (!path2) continue;
+
+                        return [...path1.slice(0, -1), ...path2];
+                    }
+                }
+
+                // 尝试扩展边界点（虚拟边界）
+                return this.findTwoCornerPathWithBoundary(cell1, cell2);
+            }
+
+            // 带指定中间点的单拐点路径查找
+            findOneCornerPathWithPoint(cell1, mid) {
+                // 检查是否可以直接连接
+                const straight = this.findStraightPath(cell1, mid);
+                if (straight) return straight;
+
+                // 检查单拐点
+                const corner1 = this.grid[cell1.row][mid.col];
+                const corner2 = this.grid[mid.row][cell1.col];
+
+                if (corner1 && corner1.eliminated) {
+                    const p1 = this.findStraightPath(cell1, corner1);
+                    const p2 = this.findStraightPath(corner1, mid);
+                    if (p1 && p2) return [cell1, corner1, mid];
+                }
+
+                if (corner2 && corner2.eliminated) {
+                    const p1 = this.findStraightPath(cell1, corner2);
+                    const p2 = this.findStraightPath(corner2, mid);
+                    if (p1 && p2) return [cell1, corner2, mid];
+                }
+
+                return null;
+            }
+
+            // 使用虚拟边界的双拐点路径
+            findTwoCornerPathWithBoundary(cell1, cell2) {
+                // 检查水平扩展线
+                for (let col = -1; col <= CONFIG.COLS; col++) {
+                    if (col >= 0 && col < CONFIG.COLS) continue;
+                    
+                    // 检查cell1到边界线
+                    const canReach1 = this.canReachBoundary(cell1, 'h', col);
+                    const canReach2 = this.canReachBoundary(cell2, 'h', col);
+                    
+                    if (canReach1 && canReach2) {
+                        return [cell1, {row: cell1.row, col: col, virtual: true}, 
+                                {row: cell2.row, col: col, virtual: true}, cell2];
+                    }
+                }
+
+                // 检查垂直扩展线
+                for (let row = -1; row <= CONFIG.ROWS; row++) {
+                    if (row >= 0 && row < CONFIG.ROWS) continue;
+                    
+                    const canReach1 = this.canReachBoundary(cell1, 'v', row);
+                    const canReach2 = this.canReachBoundary(cell2, 'v', row);
+                    
+                    if (canReach1 && canReach2) {
+                        return [cell1, {row: row, col: cell1.col, virtual: true}, 
+                                {row: row, col: cell2.col, virtual: true}, cell2];
+                    }
+                }
+
+                return null;
+            }
+
+            // 检查是否能到达边界线
+            canReachBoundary(cell, direction, boundary) {
+                if (direction === 'h') {
+                    const minCol = Math.min(cell.col, boundary);
+                    const maxCol = Math.max(cell.col, boundary);
+                    for (let col = minCol + 1; col < maxCol; col++) {
+                        if (col >= 0 && col < CONFIG.COLS && !this.grid[cell.row][col].eliminated) {
+                            return false;
+                        }
+                    }
+                } else {
+                    const minRow = Math.min(cell.row, boundary);
+                    const maxRow = Math.max(cell.row, boundary);
+                    for (let row = minRow + 1; row < maxRow; row++) {
+                        if (row >= 0 && row < CONFIG.ROWS && !this.grid[row][cell.col].eliminated) {
+                            return false;
+                        }
+                    }
+                }
+                return true;
+            }
+
+            // 绑定事件
+            bindEvents() {
+                this.canvas.addEventListener('click', (e) => this.handleClick(e));
+                document.getElementById('newGameBtn').addEventListener('click', () => this.resetGame());
+                document.getElementById('playAgainBtn').addEventListener('click', () => {
+                    this.hideWinMessage();
+                    this.resetGame();
+                });
+            }
+
+            // 处理点击事件
+            handleClick(e) {
+                if (this.state === GAME_STATE.ELIMINATING) return;
+
+                const rect = this.canvas.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+
+                const col = Math.floor((x - CONFIG.PADDING) / CONFIG.CELL_SIZE);
+                const row = Math.floor((y - CONFIG.PADDING) / CONFIG.CELL_SIZE);
+
+                // 检查点击是否在有效范围内
+                if (col < 0 || col >= CONFIG.COLS || row < 0 || row >= CONFIG.ROWS) return;
+
+                const cell = this.grid[row][col];
+                if (cell.eliminated) return;
+
+                if (this.state === GAME_STATE.IDLE) {
+                    // 空闲状态：选中方块
+                    this.selectCell(cell);
+                } else if (this.state === GAME_STATE.SELECTED) {
+                    // 选中状态
+                    if (cell === this.selectedCell) {
+                        // 点击同一个方块：取消选中
+                        this.deselectCell();
+                    } else {
+                        // 点击不同方块：尝试消除
+                        this.tryEliminate(this.selectedCell, cell);
+                    }
+                }
+            }
+
+            // 选中方块
+            selectCell(cell) {
+                cell.selected = true;
+                this.selectedCell = cell;
+                this.state = GAME_STATE.SELECTED;
+                this.render();
+            }
+
+            // 取消选中
+            deselectCell() {
+                if (this.selectedCell) {
+                    this.selectedCell.selected = false;
+                    this.selectedCell = null;
+                }
+                this.state = GAME_STATE.IDLE;
+                this.render();
+            }
+
+            // 尝试消除
+            tryEliminate(cell1, cell2) {
+                // 检查图案是否相同
+                if (cell1.shape !== cell2.shape) {
+                    this.deselectCell();
+                    return;
+                }
+
+                // 查找路径
+                const path = this.findPath(cell1, cell2);
+                if (!path) {
+                    this.deselectCell();
+                    return;
+                }
+
+                // 执行消除
+                this.eliminate(cell1, cell2, path);
+            }
+
+            // 消除方块
+            eliminate(cell1, cell2, path) {
+                this.state = GAME_STATE.ELIMINATING;
+                
+                // 显示路径（可选）
+                this.drawPath(path);
+
+                // 闪烁效果
+                cell1.flashing = true;
+                cell2.flashing = true;
+                this.render();
+
+                setTimeout(() => {
+                    cell1.eliminated = true;
+                    cell2.eliminated = true;
+                    cell1.selected = false;
+                    cell2.selected = false;
+                    cell1.flashing = false;
+                    cell2.flashing = false;
+                    this.selectedCell = null;
+                    this.state = GAME_STATE.IDLE;
+                    this.render();
+
+                    // 检查是否获胜
+                    if (this.checkWin()) {
+                        this.showWinMessage();
+                    }
+                }, 300);
+            }
+
+            // 绘制连接路径
+            drawPath(path) {
+                this.ctx.strokeStyle = '#FFD700';
+                this.ctx.lineWidth = 3;
+                this.ctx.beginPath();
+                
+                for (let i = 0; i < path.length - 1; i++) {
+                    const p1 = this.getCellCenter(path[i]);
+                    const p2 = this.getCellCenter(path[i + 1]);
+                    
+                    if (i === 0) {
+                        this.ctx.moveTo(p1.x, p1.y);
+                    }
+                    this.ctx.lineTo(p2.x, p2.y);
+                }
+                
+                this.ctx.stroke();
+            }
+
+            // 获取单元格中心坐标
+            getCellCenter(cell) {
+                return {
+                    x: CONFIG.PADDING + cell.col * CONFIG.CELL_SIZE + CONFIG.CELL_SIZE / 2,
+                    y: CONFIG.PADDING + cell.row * CONFIG.CELL_SIZE + CONFIG.CELL_SIZE / 2
+                };
+            }
+
+            // 检查是否获胜
+            checkWin() {
+                for (let row = 0; row < CONFIG.ROWS; row++) {
+                    for (let col = 0; col < CONFIG.COLS; col++) {
+                        if (!this.grid[row][col].eliminated) {
+                            return false;
+                        }
+                    }
+                }
+                return true;
+            }
+
+            // 显示获胜消息
+            showWinMessage() {
+                document.getElementById('overlay').style.display = 'block';
+                document.getElementById('winMessage').style.display = 'block';
+            }
+
+            // 隐藏获胜消息
+            hideWinMessage() {
+                document.getElementById('overlay').style.display = 'none';
+                document.getElementById('winMessage').style.display = 'none';
+            }
+
+            // 重置游戏
+            resetGame() {
+                this.state = GAME_STATE.IDLE;
+                this.selectedCell = null;
+                this.eliminatingCells = [];
+                this.generateGrid();
+                this.render();
+            }
+
+            // 渲染游戏
+            render() {
+                // 清空画布
+                this.ctx.fillStyle = CONFIG.BG_COLOR;
+                this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+
+                // 绘制网格
+                for (let row = 0; row < CONFIG.ROWS; row++) {
+                    for (let col = 0; col < CONFIG.COLS; col++) {
+                        const cell = this.grid[row][col];
+                        if (!cell.eliminated) {
+                            this.drawCell(cell);
+                        }
+                    }
+                }
+            }
+
+            // 绘制单个方块
+            drawCell(cell) {
+                const x = CONFIG.PADDING + cell.col * CONFIG.CELL_SIZE;
+                const y = CONFIG.PADDING + cell.row * CONFIG.CELL_SIZE;
+                const size = CONFIG.CELL_SIZE - 8;
+                const offset = 4;
+
+                // 闪烁效果
+                if (cell.flashing) {
+                    this.ctx.fillStyle = '#FFF';
+                    this.ctx.fillRect(x + offset - 2, y + offset - 2, size + 4, size + 4);
+                }
+
+                // 绘制方块背景
+                this.ctx.fillStyle = CONFIG.COLORS[cell.shape];
+                this.roundRect(x + offset, y + offset, size, size, 8);
+                this.ctx.fill();
+
+                // 绘制阴影
+                this.ctx.shadowColor = 'rgba(0, 0, 0, 0.3)';
+                this.ctx.shadowBlur = 5;
+                this.ctx.shadowOffsetX = 2;
+                this.ctx.shadowOffsetY = 2;
+                this.ctx.fill();
+                this.ctx.shadowColor = 'transparent';
+
+                // 绘制选中边框
+                if (cell.selected) {
+                    this.ctx.strokeStyle = CONFIG.SELECTED_BORDER;
+                    this.ctx.lineWidth = 3;
+                    this.roundRect(x + offset, y + offset, size, size, 8);
+                    this.ctx.stroke();
+                }
+
+                // 绘制图案
+                this.ctx.fillStyle = '#fff';
+                this.ctx.font = 'bold 28px Arial';
+                this.ctx.textAlign = 'center';
+                this.ctx.textBaseline = 'middle';
+                this.ctx.fillText(
+                    CONFIG.SHAPES[cell.shape],
+                    x + CONFIG.CELL_SIZE / 2,
+                    y + CONFIG.CELL_SIZE / 2 + 2
+                );
+            }
+
+            // 绘制圆角矩形
+            roundRect(x, y, width, height, radius) {
+                this.ctx.beginPath();
+                this.ctx.moveTo(x + radius, y);
+                this.ctx.lineTo(x + width - radius, y);
+                this.ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+                this.ctx.lineTo(x + width, y + height - radius);
+                this.ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+                this.ctx.lineTo(x + radius, y + height);
+                this.ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+                this.ctx.lineTo(x, y + radius);
+                this.ctx.quadraticCurveTo(x, y, x + radius, y);
+                this.ctx.closePath();
+            }
+        }
+
+        // 页面加载完成后初始化游戏
+        window.addEventListener('DOMContentLoaded', () => {
+            const canvas = document.getElementById('gameCanvas');
+            new LinkGame(canvas);
+        });
+    </script>
+</body>
+</html>
