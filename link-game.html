@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>连连看游戏</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background-color: #1e1e2f;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        h1 {
+            color: #e0e0e0;
+            margin-bottom: 20px;
+            font-size: 32px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+        }
+        #gameCanvas {
+            border-radius: 10px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            cursor: pointer;
+        }
+        #newGameBtn {
+            margin-top: 20px;
+            padding: 12px 40px;
+            font-size: 18px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 25px;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+            font-weight: bold;
+            letter-spacing: 1px;
+        }
+        #newGameBtn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(102, 126, 234, 0.4);
+        }
+        #newGameBtn:active {
+            transform: translateY(0);
+        }
+    </style>
+</head>
+<body>
+    <h1>🎮 连连看</h1>
+    <canvas id="gameCanvas" width="520" height="640"></canvas>
+    <button id="newGameBtn">新游戏</button>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const newGameBtn = document.getElementById('newGameBtn');
+
+        const COLS = 6;
+        const ROWS = 8;
+        const CELL_SIZE = 70;
+        const PADDING_X = 50;
+        const PADDING_Y = 40;
+        const PATTERN_COUNT = 6;
+
+        const patterns = ['⚪', '🔺', '⬛', '❤️', '★', '☀️'];
+        const colors = [
+            '#FF6B6B', '#4ECDC4', '#45B7D1', 
+            '#FFA07A', '#98D8C8', '#F7DC6F'
+        ];
+
+        let grid = [];
+        let selectedCell = null;
+        let gameState = 'idle';
+        let animationCells = [];
+
+        function initGame() {
+            grid = [];
+            selectedCell = null;
+            gameState = 'idle';
+            animationCells = [];
+            
+            const totalCells = COLS * ROWS;
+            const pairsNeeded = totalCells / 2;
+            const pairsPerPattern = Math.floor(pairsNeeded / PATTERN_COUNT);
+            
+            let tiles = [];
+            for (let pattern = 0; pattern < PATTERN_COUNT; pattern++) {
+                for (let i = 0; i < pairsPerPattern * 2; i++) {
+                    tiles.push(pattern);
+                }
+            }
+            
+            while (tiles.length < totalCells) {
+                const pattern = Math.floor(Math.random() * PATTERN_COUNT);
+                tiles.push(pattern);
+                tiles.push(pattern);
+            }
+            
+            while (tiles.length > totalCells) {
+                tiles.pop();
+                tiles.pop();
+            }
+            
+            shuffleArray(tiles);
+            
+            for (let row = 0; row < ROWS; row++) {
+                grid[row] = [];
+                for (let col = 0; col < COLS; col++) {
+                    grid[row][col] = tiles[row * COLS + col];
+                }
+            }
+            
+            draw();
+        }
+
+        function shuffleArray(array) {
+            for (let i = array.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [array[i], array[j]] = [array[j], array[i]];
+            }
+        }
+
+        function draw() {
+            ctx.fillStyle = '#2a2a3d';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            for (let row = 0; row < ROWS; row++) {
+                for (let col = 0; col < COLS; col++) {
+                    const x = PADDING_X + col * CELL_SIZE;
+                    const y = PADDING_Y + row * CELL_SIZE;
+                    
+                    if (grid[row][col] !== null) {
+                        drawCell(x, y, row, col);
+                    }
+                }
+            }
+            
+            if (animationCells.length > 0) {
+                drawAnimation();
+            }
+        }
+
+        function drawCell(x, y, row, col) {
+            const patternIndex = grid[row][col];
+            const isSelected = selectedCell && selectedCell.row === row && selectedCell.col === col;
+            
+            ctx.save();
+            
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.3)';
+            ctx.shadowBlur = 8;
+            ctx.shadowOffsetX = 3;
+            ctx.shadowOffsetY = 3;
+            
+            ctx.fillStyle = colors[patternIndex];
+            roundRect(ctx, x + 5, y + 5, CELL_SIZE - 10, CELL_SIZE - 10, 10);
+            ctx.fill();
+            
+            ctx.shadowColor = 'transparent';
+            
+            if (isSelected) {
+                ctx.strokeStyle = '#FFD700';
+                ctx.lineWidth = 4;
+                roundRect(ctx, x + 5, y + 5, CELL_SIZE - 10, CELL_SIZE - 10, 10);
+                ctx.stroke();
+            }
+            
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '32px Arial';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(patterns[patternIndex], x + CELL_SIZE / 2, y + CELL_SIZE / 2);
+            
+            ctx.restore();
+        }
+
+        function roundRect(ctx, x, y, width, height, radius) {
+            ctx.beginPath();
+            ctx.moveTo(x + radius, y);
+            ctx.lineTo(x + width - radius, y);
+            ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+            ctx.lineTo(x + width, y + height - radius);
+            ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+            ctx.lineTo(x + radius, y + height);
+            ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+            ctx.lineTo(x, y + radius);
+            ctx.quadraticCurveTo(x, y, x + radius, y);
+            ctx.closePath();
+        }
+
+        function getCellFromMouse(mouseX, mouseY) {
+            const col = Math.floor((mouseX - PADDING_X) / CELL_SIZE);
+            const row = Math.floor((mouseY - PADDING_Y) / CELL_SIZE);
+            
+            if (row >= 0 && row < ROWS && col >= 0 && col < COLS) {
+                return { row, col };
+            }
+            return null;
+        }
+
+        canvas.addEventListener('click', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+            
+            const cell = getCellFromMouse(mouseX, mouseY);
+            
+            if (!cell || grid[cell.row][cell.col] === null) {
+                return;
+            }
+            
+            if (gameState === 'idle') {
+                selectedCell = cell;
+                gameState = 'selected';
+                draw();
+            } else if (gameState === 'selected') {
+                if (cell.row === selectedCell.row && cell.col === selectedCell.col) {
+                    selectedCell = null;
+                    gameState = 'idle';
+                    draw();
+                } else {
+                    if (grid[cell.row][cell.col] === grid[selectedCell.row][selectedCell.col]) {
+                        if (canConnect(selectedCell, cell)) {
+                            gameState = 'removing';
+                            animateRemoval(selectedCell, cell);
+                        } else {
+                            selectedCell = null;
+                            gameState = 'idle';
+                            draw();
+                        }
+                    } else {
+                        selectedCell = null;
+                        gameState = 'idle';
+                        draw();
+                    }
+                }
+            }
+        });
+
+        function canConnect(cell1, cell2) {
+            return canConnectStraight(cell1, cell2) ||
+                   canConnectOneCorner(cell1, cell2) ||
+                   canConnectTwoCorners(cell1, cell2);
+        }
+
+        function canConnectStraight(cell1, cell2) {
+            if (cell1.row === cell2.row) {
+                const minCol = Math.min(cell1.col, cell2.col);
+                const maxCol = Math.max(cell1.col, cell2.col);
+                for (let col = minCol + 1; col < maxCol; col++) {
+                    if (grid[cell1.row][col] !== null) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            
+            if (cell1.col === cell2.col) {
+                const minRow = Math.min(cell1.row, cell2.row);
+                const maxRow = Math.max(cell1.row, cell2.row);
+                for (let row = minRow + 1; row < maxRow; row++) {
+                    if (grid[row][cell1.col] !== null) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            
+            return false;
+        }
+
+        function isCellEmpty(cell) {
+            if (cell.row < 0 || cell.row >= ROWS || cell.col < 0 || cell.col >= COLS) {
+                return true;
+            }
+            return grid[cell.row][cell.col] === null;
+        }
+
+        function canConnectStraightWithBoundary(pos1, pos2) {
+            if (pos1.row === pos2.row) {
+                if (pos1.row < 0 || pos1.row >= ROWS) {
+                    return true;
+                }
+                const minCol = Math.min(pos1.col, pos2.col);
+                const maxCol = Math.max(pos1.col, pos2.col);
+                for (let col = minCol + 1; col < maxCol; col++) {
+                    if (col >= 0 && col < COLS && grid[pos1.row][col] !== null) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            
+            if (pos1.col === pos2.col) {
+                if (pos1.col < 0 || pos1.col >= COLS) {
+                    return true;
+                }
+                const minRow = Math.min(pos1.row, pos2.row);
+                const maxRow = Math.max(pos1.row, pos2.row);
+                for (let row = minRow + 1; row < maxRow; row++) {
+                    if (row >= 0 && row < ROWS && grid[row][pos1.col] !== null) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            
+            return false;
+        }
+
+        function canConnectOneCorner(cell1, cell2) {
+            const corner1 = { row: cell1.row, col: cell2.col };
+            const corner2 = { row: cell2.row, col: cell1.col };
+            
+            if (isCellEmpty(corner1) && 
+                canConnectStraightWithBoundary(cell1, corner1) && 
+                canConnectStraightWithBoundary(corner1, cell2)) {
+                return true;
+            }
+            
+            if (isCellEmpty(corner2) && 
+                canConnectStraightWithBoundary(cell1, corner2) && 
+                canConnectStraightWithBoundary(corner2, cell2)) {
+                return true;
+            }
+            
+            return false;
+        }
+
+        function canConnectTwoCorners(cell1, cell2) {
+            for (let col = -1; col <= COLS; col++) {
+                const corner1 = { row: cell1.row, col: col };
+                const corner2 = { row: cell2.row, col: col };
+                
+                if (isCellEmpty(corner1) && isCellEmpty(corner2)) {
+                    if (canConnectStraightWithBoundary(cell1, corner1) && 
+                        canConnectStraightWithBoundary(corner1, corner2) && 
+                        canConnectStraightWithBoundary(corner2, cell2)) {
+                        return true;
+                    }
+                }
+            }
+            
+            for (let row = -1; row <= ROWS; row++) {
+                const corner1 = { row: row, col: cell1.col };
+                const corner2 = { row: row, col: cell2.col };
+                
+                if (isCellEmpty(corner1) && isCellEmpty(corner2)) {
+                    if (canConnectStraightWithBoundary(cell1, corner1) && 
+                        canConnectStraightWithBoundary(corner1, corner2) && 
+                        canConnectStraightWithBoundary(corner2, cell2)) {
+                        return true;
+                    }
+                }
+            }
+            
+            return false;
+        }
+
+        function animateRemoval(cell1, cell2) {
+            animationCells = [cell1, cell2];
+            
+            let flashCount = 0;
+            const maxFlashes = 3;
+            const flashInterval = setInterval(() => {
+                flashCount++;
+                draw();
+                
+                if (flashCount >= maxFlashes) {
+                    clearInterval(flashInterval);
+                    grid[cell1.row][cell1.col] = null;
+                    grid[cell2.row][cell2.col] = null;
+                    animationCells = [];
+                    selectedCell = null;
+                    gameState = 'idle';
+                    draw();
+                    checkWin();
+                }
+            }, 100);
+        }
+
+        function drawAnimation() {
+            animationCells.forEach(cell => {
+                const x = PADDING_X + cell.col * CELL_SIZE;
+                const y = PADDING_Y + cell.row * CELL_SIZE;
+                
+                ctx.save();
+                ctx.globalAlpha = 0.5;
+                ctx.fillStyle = '#ffffff';
+                roundRect(ctx, x + 5, y + 5, CELL_SIZE - 10, CELL_SIZE - 10, 10);
+                ctx.fill();
+                ctx.restore();
+            });
+        }
+
+        function checkWin() {
+            for (let row = 0; row < ROWS; row++) {
+                for (let col = 0; col < COLS; col++) {
+                    if (grid[row][col] !== null) {
+                        return;
+                    }
+                }
+            }
+            
+            setTimeout(() => {
+                alert('🎉 You Win! 恭喜你完成了游戏！');
+            }, 100);
+        }
+
+        newGameBtn.addEventListener('click', () => {
+            initGame();
+        });
+
+        initGame();
+    </script>
+</body>
+</html>
